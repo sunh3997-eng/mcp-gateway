@@ -1,0 +1,40 @@
+server:
+  port: 8080
+  read_timeout_seconds: 30
+  write_timeout_seconds: 30
+
+auth:
+  # HMAC-SHA256 secret for HS256 JWT signing.  Change before deploying.
+  jwt_secret: "change-me-in-production-use-32-chars-min"
+  issuer: "https://auth.example.com"
+  audience: "mcp-gateway"
+  # Set to true only for local development to bypass authentication.
+  skip_auth: false
+
+redis:
+  addr: "redis:6379"
+  password: ""
+  db: 0
+
+sqlite:
+  path: "data/gateway.db"
+
+rate_limit:
+  # Free tier: 500 calls per day
+  default_daily_limit: 500
+  tiers:
+    pro: 5000
+    enterprise: 100000
+
+upstreams:
+  - name: search
+    url: "http://search-mcp:3000"
+    path_prefix: "/mcp/search"
+    strip_prefix: true
+    timeout_seconds: 15
+
+  - name: files
+    url: "http://files-mcp:3001"
+    path_prefix: "/mcp/files"
+    strip_prefix: true
+    timeout_seconds: 30

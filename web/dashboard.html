@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Gateway Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1117; --surface: #1a1d27; --border: #2a2d3a;
+      --text: #e2e8f0; --muted: #8892a4; --accent: #6366f1;
+      --green: #22c55e; --red: #ef4444; --yellow: #f59e0b;
+    }
+    body { background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif;
+           font-size: 14px; line-height: 1.6; }
+    header { background: var(--surface); border-bottom: 1px solid var(--border);
+             padding: 0 24px; height: 56px; display: flex; align-items: center;
+             justify-content: space-between; }
+    header h1 { font-size: 18px; font-weight: 600; color: var(--text); }
+    header span { font-size: 12px; color: var(--muted); }
+    main { padding: 24px; max-width: 1280px; margin: 0 auto; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+             gap: 16px; margin-bottom: 28px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+            padding: 20px; }
+    .card-label { font-size: 11px; font-weight: 600; text-transform: uppercase;
+                  letter-spacing: .05em; color: var(--muted); margin-bottom: 8px; }
+    .card-value { font-size: 32px; font-weight: 700; color: var(--text); }
+    .section { background: var(--surface); border: 1px solid var(--border);
+               border-radius: 8px; margin-bottom: 24px; overflow: hidden; }
+    .section-header { padding: 14px 20px; border-bottom: 1px solid var(--border);
+                      font-weight: 600; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; padding: 10px 16px; font-size: 11px; font-weight: 600;
+         text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+         border-bottom: 1px solid var(--border); }
+    td { padding: 10px 16px; border-bottom: 1px solid var(--border); color: var(--text); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,.03); }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 4px;
+             font-size: 11px; font-weight: 600; }
+    .badge-ok  { background: rgba(34,197,94,.15); color: var(--green); }
+    .badge-err { background: rgba(239,68,68,.15); color: var(--red); }
+    .badge-warn{ background: rgba(245,158,11,.15); color: var(--yellow); }
+    .empty { padding: 32px; text-align: center; color: var(--muted); }
+    #status { font-size: 12px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+           background: var(--green); margin-right: 6px; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  </style>
+</head>
+<body>
+<header>
+  <h1>&#9889; MCP Gateway</h1>
+  <span id="status"><span class="dot"></span>Live &mdash; refreshes every 30s</span>
+</header>
+<main>
+  <div class="cards">
+    <div class="card">
+      <div class="card-label">Total Calls (all time)</div>
+      <div class="card-value" id="total-calls">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Calls Today</div>
+      <div class="card-value" id="calls-today">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Active Users Today</div>
+      <div class="card-value" id="active-users">—</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">Top Users (today)</div>
+    <table>
+      <thead>
+        <tr>
+          <th>User ID</th>
+          <th>Calls Today</th>
+          <th>Calls Total</th>
+        </tr>
+      </thead>
+      <tbody id="top-users-body">
+        <tr><td colspan="3" class="empty">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <div class="section-header">Recent MCP Calls</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>User</th>
+          <th>Method</th>
+          <th>Upstream</th>
+          <th>Status</th>
+          <th>Latency</th>
+        </tr>
+      </thead>
+      <tbody id="recent-body">
+        <tr><td colspan="6" class="empty">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+  const TOKEN = localStorage.getItem('gateway_token') || '';
+
+  async function fetchStats() {
+    try {
+      const res = await fetch('/api/stats', {
+        headers: TOKEN ? { 'Authorization': 'Bearer ' + TOKEN } : {}
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          const t = prompt('Enter your Bearer token to view stats:');
+          if (t) { localStorage.setItem('gateway_token', t); location.reload(); }
+          return;
+        }
+        throw new Error(await res.text());
+      }
+      const data = await res.json();
+      render(data);
+      document.getElementById('status').innerHTML =
+        '<span class="dot"></span>Updated ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      console.error('fetch stats:', e);
+    }
+  }
+
+  function render(data) {
+    document.getElementById('total-calls').textContent = fmt(data.total_calls);
+    document.getElementById('calls-today').textContent = fmt(data.calls_today);
+    const active = (data.top_users || []).filter(u => u.calls_today > 0).length;
+    document.getElementById('active-users').textContent = active;
+
+    const tbody = document.getElementById('top-users-body');
+    if (!data.top_users || data.top_users.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="empty">No usage data yet</td></tr>';
+    } else {
+      tbody.innerHTML = data.top_users.map(u => `
+        <tr>
+          <td>${esc(u.user_id)}</td>
+          <td>${fmt(u.calls_today)}</td>
+          <td>${fmt(u.calls_total)}</td>
+        </tr>`).join('');
+    }
+
+    const rbody = document.getElementById('recent-body');
+    if (!data.recent_calls || data.recent_calls.length === 0) {
+      rbody.innerHTML = '<tr><td colspan="6" class="empty">No calls recorded yet</td></tr>';
+    } else {
+      rbody.innerHTML = data.recent_calls.map(c => {
+        const ok = c.status_code >= 200 && c.status_code < 300;
+        const warn = c.status_code >= 300 && c.status_code < 500;
+        const cls = ok ? 'badge-ok' : warn ? 'badge-warn' : 'badge-err';
+        const ts = c.timestamp ? new Date(c.timestamp).toLocaleTimeString() : '—';
+        return `
+        <tr>
+          <td>${esc(ts)}</td>
+          <td>${esc(c.user_id || '—')}</td>
+          <td><code>${esc(c.method || '—')}</code></td>
+          <td>${esc(c.upstream || '—')}</td>
+          <td><span class="badge ${cls}">${c.status_code || '?'}</span></td>
+          <td>${c.latency_ms}ms</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+
+  function fmt(n) { return (n ?? 0).toLocaleString(); }
+  function esc(s) {
+    const d = document.createElement('div');
+    d.textContent = String(s);
+    return d.innerHTML;
+  }
+
+  fetchStats();
+  setInterval(fetchStats, 30000);
+</script>
+</body>
+</html>
